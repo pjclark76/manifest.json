@@ -1,0 +1,8 @@
+{
+  "name": "Ausgaben 2027",
+  "short_name": "Ausgaben",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#2563eb"
+}
