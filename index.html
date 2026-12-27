@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <title>Ausgaben 2027</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 14px; background: #f3f5f8; color: #1f2937; }
+    .card { max-width: 460px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    h1 { font-size: 20px; margin: 0 0 14px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 12px; font-weight: 600; background: #e0f2fe; color: #0369a1; padding: 4px 10px; border-radius: 999px; }
+    label { display: block; font-size: 13px; font-weight: 600; color: #4b5563; margin: 12px 0 5px; }
+    input, select { width: 100%; padding: 12px 14px; font-size: 16px; border: 1.5px solid #d1d5db; border-radius: 10px; background: #fff; color: #111827; }
+    input:focus, select:focus { outline: none; border-color: #2563eb; }
+    .betrag-input { font-size: 26px; font-weight: 700; text-align: right; }
+    .toggle-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .toggle-btn { padding: 11px; font-size: 15px; font-weight: 600; border: 1.5px solid #d1d5db; border-radius: 10px; background: #f9fafb; color: #374151; cursor: pointer; }
+    .toggle-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .budget-box { margin-top: 8px; padding: 9px 12px; border-radius: 10px; background: #f0fdf4; color: #166534; font-size: 14px; font-weight: 600; display: none; }
+    .budget-box.warn { background: #fef2f2; color: #991b1b; }
+    .submit-btn { width: 100%; margin-top: 16px; padding: 14px; font-size: 17px; font-weight: 700; border: none; border-radius: 12px; background: #16a34a; color: #fff; cursor: pointer; }
+    .submit-btn:disabled { background: #9ca3af; }
+    .status { margin-top: 10px; text-align: center; font-size: 14px; font-weight: 600; min-height: 20px; }
+    .ok { color: #15803d; }
+    .err { color: #b91c1c; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <!-- PIN-Ansicht (nur beim allerersten Start) -->
+  <div id="pinCard" class="card hidden">
+    <h1>Zugang entsperren <span class="badge">2027</span></h1>
+    <label for="pinInput">Geheime PIN</label>
+    <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN eingeben">
+    <button id="pinBtn" class="submit-btn" onclick="checkPin()">Entsperren</button>
+    <div id="pinStatus" class="status err"></div>
+  </div>
+
+  <!-- Haupt-App -->
+  <div id="appCard" class="card hidden">
+    <h1>Ausgabe eintragen <span class="badge">2027</span></h1>
+
+    <label for="betrag">Betrag (€)</label>
+    <input id="betrag" class="betrag-input" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off">
+
+    <label for="kategorie">Kategorie</label>
+    <select id="kategorie" onchange="updateBudgetBox()"></select>
+    <div id="budgetBox" class="budget-box"></div>
+
+    <label>Zahlungsart</label>
+    <div class="toggle-group">
+      <button type="button" class="toggle-btn active" id="pay-Bar" onclick="setZahlungsart('Bar')">💵 Bar</button>
+      <button type="button" class="toggle-btn" id="pay-Karte" onclick="setZahlungsart('Karte')">💳 Karte</button>
+    </div>
+
+    <label>Wer</label>
+    <div class="toggle-group">
+      <button type="button" class="toggle-btn active" id="wer-Patrick" onclick="setWer('Patrick')">Patrick</button>
+      <button type="button" class="toggle-btn" id="wer-Christina" onclick="setWer('Christina')">Christina</button>
+    </div>
+
+    <label for="notiz">Notiz (optional)</label>
+    <input id="notiz" type="text" placeholder="z. B. Rewe, Friseur, Drogerie">
+
+    <label for="datum">Datum</label>
+    <input id="datum" type="date">
+
+    <button id="saveBtn" class="submit-btn" onclick="speichern()">Eintragen</button>
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbysvconhriygzXVuZsr4Ylm2huL9ez-8q6qbvcyoj79xvLIkUfLd1oUnUe4jUeTzmtQcQ/exec';
+
+    let kategorienDaten = [];
+    let zahlungsart = 'Bar';
+    let wer = localStorage.getItem('hb_wer') || 'Patrick';
+    let savedPin = localStorage.getItem('hb_pin') || '';
+
+    function init() {
+      const heute = new Date();
+      const yyyy = heute.getFullYear();
+      const mm = String(heute.getMonth() + 1).padStart(2, '0');
+      const dd = String(heute.getDate()).padStart(2, '0');
+      document.getElementById('datum').value = yyyy + '-' + mm + '-' + dd;
+      setWer(wer);
+
+      if (savedPin) {
+        ladeDaten(savedPin);
+      } else {
+        document.getElementById('pinCard').classList.remove('hidden');
+      }
+    }
+
+    async function checkPin() {
+      const pin = document.getElementById('pinInput').value.trim();
+      const btn = document.getElementById('pinBtn');
+      const st = document.getElementById('pinStatus');
+      if (!pin) return;
+      btn.disabled = true;
+      st.textContent = 'Prüfe...';
+      const ok = await ladeDaten(pin);
+      btn.disabled = false;
+      if (!ok) st.textContent = 'Falsche PIN oder Verbindungsfehler.';
+    }
+
+    async function ladeDaten(pin) {
+      try {
+        const res = await fetch(API_URL + '?pin=' + encodeURIComponent(pin));
+        const json = await res.json();
+        if (!json.ok) {
+          localStorage.removeItem('hb_pin');
+          document.getElementById('pinCard').classList.remove('hidden');
+          document.getElementById('appCard').classList.add('hidden');
+          return false;
+        }
+        savedPin = pin;
+        localStorage.setItem('hb_pin', pin);
+        document.getElementById('pinCard').classList.add('hidden');
+        document.getElementById('appCard').classList.remove('hidden');
+        renderKategorien(json.data);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function renderKategorien(data) {
+      kategorienDaten = (data && data.kategorien) ? data.kategorien : [];
+      const sel = document.getElementById('kategorie');
+      const vorher = sel.value;
+      sel.innerHTML = '';
+      kategorienDaten.forEach(function(k) {
+        const opt = document.createElement('option');
+        opt.value = k.name;
+        opt.textContent = k.name;
+        sel.appendChild(opt);
+      });
+      if (vorher) sel.value = vorher;
+      updateBudgetBox();
+    }
+
+    function updateBudgetBox() {
+      const selName = document.getElementById('kategorie').value;
+      const box = document.getElementById('budgetBox');
+      const item = kategorienDaten.find(function(k) { return k.name === selName; });
+      if (!item || item.uebrig === null) {
+        box.style.display = 'none';
+        return;
+      }
+      const formatted = item.uebrig.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      box.textContent = 'Noch übrig in diesem Monat: ' + formatted + ' €';
+      box.className = 'budget-box' + (item.uebrig < 0 ? ' warn' : '');
+      box.style.display = 'block';
+    }
+
+    function setZahlungsart(val) {
+      zahlungsart = val;
+      document.getElementById('pay-Bar').classList.toggle('active', val === 'Bar');
+      document.getElementById('pay-Karte').classList.toggle('active', val === 'Karte');
+    }
+
+    function setWer(val) {
+      wer = val;
+      localStorage.setItem('hb_wer', val);
+      document.getElementById('wer-Patrick').classList.toggle('active', val === 'Patrick');
+      document.getElementById('wer-Christina').classList.toggle('active', val === 'Christina');
+    }
+
+    async function speichern() {
+      const btn = document.getElementById('saveBtn');
+      const status = document.getElementById('status');
+      const betrag = document.getElementById('betrag').value.trim();
+
+      if (!betrag) {
+        status.textContent = 'Bitte zuerst einen Betrag eingeben.';
+        status.className = 'status err';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Speichert...';
+      status.textContent = '';
+
+      const payload = {
+        pin: savedPin,
+        datum: document.getElementById('datum').value,
+        betrag: betrag,
+        kategorie: document.getElementById('kategorie').value,
+        wer: wer,
+        zahlungsart: zahlungsart,
+        notiz: document.getElementById('notiz').value.trim()
+      };
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || 'Unbekannter Fehler');
+
+        renderKategorien(json.data);
+        document.getElementById('betrag').value = '';
+        document.getElementById('notiz').value = '';
+        status.textContent = '✓ Gespeichert (' + payload.betrag + ' € – ' + payload.kategorie + ')';
+        status.className = 'status ok';
+      } catch (err) {
+        status.textContent = 'Fehler: ' + err.message;
+        status.className = 'status err';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Eintragen';
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
