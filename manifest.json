@@ -7,10 +7,10 @@
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "icon.jpeg",
-      "sizes": "1024x1024",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
